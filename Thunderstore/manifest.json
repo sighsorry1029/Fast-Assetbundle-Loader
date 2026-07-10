@@ -1,6 +1,6 @@
 {
   "name": "Fast_AssetBundle_Loader",
-  "version_number": "1.0.1",
+  "version_number": "1.0.2",
   "website_url": "https://discord.gg/jkcJCq2sK5",
   "description": "Faster loading with large size mods by caching asset bundles",
   "dependencies": [

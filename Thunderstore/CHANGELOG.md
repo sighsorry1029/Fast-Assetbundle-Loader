@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- Cache regeneration is recommended after updating: close the game, delete only `BepInEx/cache/ValheimFasterLoadAssetBundles`, and let eligible bundles rebuild as they are loaded.
+- The first run may not warm every cache entry. Enter a world and allow cache activity to settle; later runs or different gameplay paths may create additional entries.
+
 ## 1.0.1
 
 - Refactored the asset bundle cache pipeline and runtime hooks for safer cache reuse.

@@ -1,0 +1,132 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="environment.props" Condition="Exists('environment.props')" />
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>FastAssetBundleLoader</AssemblyName>
+    <RootNamespace>FastAssetBundleLoader</RootNamespace>
+    <Authors>sighsorry</Authors>
+    <Company>sighsorry</Company>
+    <Product>FastAssetBundleLoader</Product>
+    <Description>Valheim asset bundle cache patcher that rewrites slow bundles into reusable cached bundles.</Description>
+    <ModVersion>1.0.1</ModVersion>
+    <Version>$(ModVersion)</Version>
+    <AssemblyVersion>$(ModVersion).0</AssemblyVersion>
+    <FileVersion>$(ModVersion).0</FileVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DeployToGame Condition="'$(DeployToGame)' == ''">false</DeployToGame>
+  </PropertyGroup>
+
+  <Choose>
+    <When Condition="($(OS) == 'Unix' OR $(OS) == 'OSX') AND '$(GamePath)' == ''">
+      <PropertyGroup>
+        <GamePath Condition="!Exists('$(GamePath)')">$(HOME)/.steam/steam/steamapps/common/Valheim</GamePath>
+        <GamePath Condition="!Exists('$(GamePath)')">$(HOME)/Library/Application Support/Steam/steamapps/common/Valheim/Contents/MacOS</GamePath>
+      </PropertyGroup>
+    </When>
+    <When Condition="($(OS) == 'Windows_NT') AND '$(GamePath)' == ''">
+      <PropertyGroup>
+        <GamePath Condition="!Exists('$(GamePath)') AND Exists('$(ValheimGamePath)')">$(ValheimGamePath)</GamePath>
+        <GamePath Condition="!Exists('$(GamePath)')">C:\Program Files\Steam\steamapps\common\Valheim</GamePath>
+        <GamePath Condition="!Exists('$(GamePath)')">C:\Program Files (x86)\Steam\steamapps\common\Valheim</GamePath>
+        <GamePath Condition="!Exists('$(GamePath)')">D:\SteamLibrary\steamapps\common\Valheim</GamePath>
+      </PropertyGroup>
+    </When>
+  </Choose>
+
+  <PropertyGroup>
+    <BepInExPath Condition="'$(BepInExPath)' == '' AND Exists('$(GamePath)')">$(GamePath)\BepInEx</BepInExPath>
+    <CorlibPath Condition="'$(CorlibPath)' == '' AND Exists('$(GamePath)')">$(GamePath)\valheim_Data\Managed</CorlibPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(BepInExPath)\core\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx">
+      <HintPath>$(BepInExPath)\core\BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Mono.Cecil">
+      <HintPath>$(BepInExPath)\core\Mono.Cecil.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AssetBundleModule">
+      <HintPath>$(CorlibPath)\UnityEngine.AssetBundleModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(CorlibPath)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CopyToBepInExPatchers" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true' AND Exists('$(BepInExPath)')">
+    <PropertyGroup>
+      <_PatcherOutputPath>$(BepInExPath)\patchers</_PatcherOutputPath>
+    </PropertyGroup>
+
+    <MakeDir Directories="$(_PatcherOutputPath)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_PatcherOutputPath)" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).pdb" DestinationFolder="$(_PatcherOutputPath)" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
+  </Target>
+
+  <Target Name="PackageRelease" AfterTargets="Build" DependsOnTargets="GetReleasePackageVersion;UpdateThunderstoreManifest;MakeThunderstorePackage;MakeNexusPackage" Condition="'$(Configuration)' == 'Release' AND '$(OS)' == 'Windows_NT'" />
+
+  <Target Name="GetReleasePackageVersion">
+    <GetAssemblyIdentity AssemblyFiles="$(TargetPath)">
+      <Output TaskParameter="Assemblies" ItemName="_ReleaseAssembly" />
+    </GetAssemblyIdentity>
+    <Error Text="Failed to read assembly version from $(TargetPath)." Condition="'@(_ReleaseAssembly)' == ''" />
+
+    <PropertyGroup>
+      <_ReleaseAssemblyVersion>@(_ReleaseAssembly->'%(Version)')</_ReleaseAssemblyVersion>
+      <PackageVersion>$(_ReleaseAssemblyVersion.Split('.')[0]).$(_ReleaseAssemblyVersion.Split('.')[1]).$(_ReleaseAssemblyVersion.Split('.')[2])</PackageVersion>
+      <PackageName>$(AssemblyName)_v$(PackageVersion)</PackageName>
+      <_RepositoryRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)'))</_RepositoryRoot>
+      <_ThunderstoreDirectory>$(_RepositoryRoot)\Thunderstore</_ThunderstoreDirectory>
+      <_NexusDirectory>$(_RepositoryRoot)\Nexus</_NexusDirectory>
+      <_PackageDirectory>$(_ThunderstoreDirectory)\$(PackageName)</_PackageDirectory>
+      <_ManifestPath>$(_ThunderstoreDirectory)\manifest.json</_ManifestPath>
+      <_UpdateManifestScript>$(_RepositoryRoot)\UpdateManifest.ps1</_UpdateManifestScript>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="UpdateThunderstoreManifest">
+    <Error Text="manifest.json not found in Thunderstore directory." Condition="!Exists('$(_ManifestPath)')" />
+    <Error Text="UpdateManifest.ps1 not found in repository root." Condition="!Exists('$(_UpdateManifestScript)')" />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(_UpdateManifestScript)&quot; -manifestFile &quot;$(_ManifestPath)&quot; -versionString &quot;$(PackageVersion)&quot;" />
+  </Target>
+
+  <Target Name="MakeThunderstorePackage">
+    <Error Text="README.md not found in repository root." Condition="!Exists('$(_RepositoryRoot)\README.md')" />
+    <Error Text="CHANGELOG.md not found in Thunderstore directory." Condition="!Exists('$(_ThunderstoreDirectory)\CHANGELOG.md')" />
+    <Error Text="icon.png not found in Thunderstore directory." Condition="!Exists('$(_ThunderstoreDirectory)\icon.png')" />
+
+    <ItemGroup>
+      <_ThunderstorePackageFiles Include="$(TargetPath)" />
+      <_ThunderstorePackageFiles Include="$(_RepositoryRoot)\README.md" />
+      <_ThunderstorePackageFiles Include="$(_ThunderstoreDirectory)\CHANGELOG.md" />
+      <_ThunderstorePackageFiles Include="$(_ManifestPath)" />
+      <_ThunderstorePackageFiles Include="$(_ThunderstoreDirectory)\icon.png" />
+    </ItemGroup>
+
+    <RemoveDir Directories="$(_PackageDirectory)" Condition="Exists('$(_PackageDirectory)')" />
+    <MakeDir Directories="$(_PackageDirectory)" />
+    <Copy SourceFiles="@(_ThunderstorePackageFiles)" DestinationFolder="$(_PackageDirectory)" />
+    <ZipDirectory SourceDirectory="$(_PackageDirectory)" DestinationFile="$(_ThunderstoreDirectory)\$(PackageName).zip" Overwrite="true" />
+    <RemoveDir Directories="$(_PackageDirectory)" />
+  </Target>
+
+  <Target Name="MakeNexusPackage">
+    <MakeDir Directories="$(_NexusDirectory)" />
+    <RemoveDir Directories="$(_PackageDirectory)" Condition="Exists('$(_PackageDirectory)')" />
+    <MakeDir Directories="$(_PackageDirectory)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_PackageDirectory)" />
+    <ZipDirectory SourceDirectory="$(_PackageDirectory)" DestinationFile="$(_NexusDirectory)\$(PackageName).zip" Overwrite="true" />
+    <RemoveDir Directories="$(_PackageDirectory)" />
+  </Target>
+</Project>

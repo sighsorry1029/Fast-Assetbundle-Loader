@@ -1,0 +1,21 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "FastAssetBundleLoader", "FastAssetBundleLoader.csproj", "{D4BC2D72-980D-4A59-A986-1D8D285F2E36}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{4E58F2A7-9DD7-4E48-A81E-8B6896A0E29A}"
+	ProjectSection(SolutionItems) = preProject
+		README.md = README.md
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D4BC2D72-980D-4A59-A986-1D8D285F2E36}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D4BC2D72-980D-4A59-A986-1D8D285F2E36}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D4BC2D72-980D-4A59-A986-1D8D285F2E36}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D4BC2D72-980D-4A59-A986-1D8D285F2E36}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,343 @@
+using System;
+using System.IO;
+using System.Threading;
+using BepInEx.Bootstrap;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+using FastAssetBundleLoader.Configuration;
+using FastAssetBundleLoader.Helpers;
+using FastAssetBundleLoader.Managers;
+
+namespace FastAssetBundleLoader;
+
+[HarmonyPatch]
+internal static class RuntimeHooks
+{
+    private static int s_InitializationStarted;
+    [ThreadStatic]
+    private static bool s_IsLoadingCachedBundle;
+
+    internal static ManualLogSource Logger { get; private set; } = null!;
+    internal static AssetBundleCacheManager CacheManager { get; private set; } = null!;
+
+    [HarmonyPatch(typeof(Chainloader), nameof(Chainloader.Initialize))]
+    [HarmonyPostfix]
+    private static void ChainloaderInitialized()
+    {
+        if (Interlocked.Exchange(ref s_InitializationStarted, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Logger = BepInEx.Logging.Logger.CreateLogSource("FastAssetBundleLoader");
+            PatcherSettings.Initialize();
+
+            if (!PatcherSettings.AssetBundleCacheEnabled)
+            {
+                Logger.LogInfo("Asset bundle cache is disabled via config.");
+                return;
+            }
+
+            AsyncHelper.InitializeMainThreadContext();
+
+            var cachePath = PatcherSettings.CachePath;
+            Directory.CreateDirectory(cachePath);
+
+            var metadataStore = new MetadataStore(
+                Path.Combine(cachePath, "metadata.tsv"),
+                cachePath,
+                PatcherSettings.CacheRetentionDays);
+
+            CacheManager = new AssetBundleCacheManager(
+                cachePath,
+                metadataStore,
+                PatcherSettings.MinimumFreeDiskSpaceGb);
+
+            InstallAssetBundleHooks();
+
+            Logger.LogInfo($"Asset bundle cache ready at \"{cachePath}\".");
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                Logger?.LogError($"Failed to initialize asset bundle cache.{Environment.NewLine}{ex}");
+            }
+            catch
+            {
+                // Optional cache initialization must never break the chainloader.
+            }
+        }
+    }
+
+    private static void InstallAssetBundleHooks()
+    {
+        var thisType = typeof(RuntimeHooks);
+        var harmony = FastAssetBundleLoaderPatcher.Harmony;
+        var allBinding = AccessTools.all;
+        var assetBundleType = typeof(AssetBundle);
+
+        var loadFromFilePrefix = new HarmonyMethod(thisType.GetMethod(nameof(RedirectLoadFromFile), allBinding));
+        var loadFromFileWithOffsetPrefix = new HarmonyMethod(thisType.GetMethod(nameof(RedirectLoadFromFileWithOffset), allBinding));
+        foreach (var methodName in new[] { nameof(AssetBundle.LoadFromFile), nameof(AssetBundle.LoadFromFileAsync) })
+        {
+            harmony.Patch(AccessTools.Method(assetBundleType, methodName, new[] { typeof(string) }), prefix: loadFromFilePrefix);
+            harmony.Patch(AccessTools.Method(assetBundleType, methodName, new[] { typeof(string), typeof(uint) }), prefix: loadFromFilePrefix);
+            harmony.Patch(AccessTools.Method(assetBundleType, methodName, new[] { typeof(string), typeof(uint), typeof(ulong) }), prefix: loadFromFileWithOffsetPrefix);
+        }
+
+        harmony.Patch(
+            AccessTools.Method(assetBundleType, "LoadFromStreamInternal"),
+            prefix: new HarmonyMethod(thisType.GetMethod(nameof(RedirectLoadFromStream), allBinding)));
+
+        harmony.Patch(
+            AccessTools.Method(assetBundleType, "LoadFromStreamAsyncInternal"),
+            prefix: new HarmonyMethod(thisType.GetMethod(nameof(RedirectLoadFromStreamAsync), allBinding)));
+
+        harmony.Patch(
+            AccessTools.Method(assetBundleType, "LoadFromMemory_Internal"),
+            prefix: new HarmonyMethod(thisType.GetMethod(nameof(RedirectLoadFromMemory), allBinding)));
+
+        harmony.Patch(
+            AccessTools.Method(assetBundleType, "LoadFromMemoryAsync_Internal"),
+            prefix: new HarmonyMethod(thisType.GetMethod(nameof(RedirectLoadFromMemoryAsync), allBinding)));
+    }
+
+    private static void RedirectLoadFromFileWithOffset(ref string path, ulong offset)
+    {
+        if (offset != 0)
+        {
+            return;
+        }
+
+        RedirectLoadFromFile(ref path);
+    }
+
+    private static void RedirectLoadFromFile(ref string path)
+    {
+        if (s_IsLoadingCachedBundle || string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                FileHelper.StreamBufferSize,
+                FileOptions.SequentialScan);
+
+            if (TryResolveCachedPath(stream, out var cachedPath))
+            {
+                path = cachedPath;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"Failed to inspect asset bundle \"{path}\".{Environment.NewLine}{ex}");
+        }
+    }
+
+    private static bool RedirectLoadFromStream(Stream stream, uint crc, ref AssetBundle? __result)
+    {
+        if (crc != 0)
+        {
+            return true;
+        }
+
+        if (TryResolveCachedPath(stream, out var cachedPath))
+        {
+            try
+            {
+                var assetBundle = LoadCachedBundle(cachedPath);
+                if (assetBundle != null)
+                {
+                    __result = assetBundle;
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\".{Environment.NewLine}{ex}");
+            }
+        }
+
+        return true;
+    }
+
+    private static bool RedirectLoadFromStreamAsync(Stream stream, uint crc, ref AssetBundleCreateRequest? __result)
+    {
+        if (crc != 0)
+        {
+            return true;
+        }
+
+        if (TryResolveCachedPath(stream, out var cachedPath))
+        {
+            try
+            {
+                var request = LoadCachedBundleAsync(cachedPath);
+                if (request != null)
+                {
+                    __result = request;
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\" asynchronously.{Environment.NewLine}{ex}");
+            }
+        }
+
+        return true;
+    }
+
+    private static bool RedirectLoadFromMemory(byte[] binary, uint crc, ref AssetBundle? __result)
+    {
+        if (crc != 0)
+        {
+            return true;
+        }
+
+        if (TryResolveCachedPath(binary, out var cachedPath))
+        {
+            try
+            {
+                var assetBundle = LoadCachedBundle(cachedPath);
+                if (assetBundle != null)
+                {
+                    __result = assetBundle;
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\".{Environment.NewLine}{ex}");
+            }
+        }
+
+        return true;
+    }
+
+    private static bool RedirectLoadFromMemoryAsync(byte[] binary, uint crc, ref AssetBundleCreateRequest? __result)
+    {
+        if (crc != 0)
+        {
+            return true;
+        }
+
+        if (TryResolveCachedPath(binary, out var cachedPath))
+        {
+            try
+            {
+                var request = LoadCachedBundleAsync(cachedPath);
+                if (request != null)
+                {
+                    __result = request;
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\" asynchronously.{Environment.NewLine}{ex}");
+            }
+        }
+
+        return true;
+    }
+
+    private static AssetBundle? LoadCachedBundle(string cachedPath)
+    {
+        s_IsLoadingCachedBundle = true;
+        try
+        {
+            return AssetBundle.LoadFromFile(cachedPath);
+        }
+        finally
+        {
+            s_IsLoadingCachedBundle = false;
+        }
+    }
+
+    private static AssetBundleCreateRequest? LoadCachedBundleAsync(string cachedPath)
+    {
+        s_IsLoadingCachedBundle = true;
+        try
+        {
+            return AssetBundle.LoadFromFileAsync(cachedPath);
+        }
+        finally
+        {
+            s_IsLoadingCachedBundle = false;
+        }
+    }
+
+    private static bool TryResolveCachedPath(Stream stream, out string cachedPath)
+    {
+        cachedPath = string.Empty;
+
+        long previousPosition;
+        try
+        {
+            if (!stream.CanSeek)
+            {
+                return false;
+            }
+
+            previousPosition = stream.Position;
+            if (previousPosition != 0)
+            {
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"Failed to inspect asset bundle stream position.{Environment.NewLine}{ex}");
+            return false;
+        }
+
+        bool resolved;
+        try
+        {
+            resolved = CacheManager.TryUseCachedBundle(stream, out cachedPath);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"Failed to process asset bundle stream.{Environment.NewLine}{ex}");
+            resolved = false;
+        }
+
+        try
+        {
+            stream.Position = previousPosition;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"Failed to restore asset bundle stream position.{Environment.NewLine}{ex}");
+            return resolved;
+        }
+
+        return resolved;
+    }
+
+    private static bool TryResolveCachedPath(byte[] binary, out string cachedPath)
+    {
+        cachedPath = string.Empty;
+
+        try
+        {
+            return CacheManager.TryUseCachedBundle(binary, out cachedPath);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"Failed to process asset bundle bytes.{Environment.NewLine}{ex}");
+            return false;
+        }
+    }
+}

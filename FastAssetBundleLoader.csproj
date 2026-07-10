@@ -11,7 +11,7 @@
     <Company>sighsorry</Company>
     <Product>FastAssetBundleLoader</Product>
     <Description>Valheim asset bundle cache patcher that rewrites slow bundles into reusable cached bundles.</Description>
-    <ModVersion>1.0.2</ModVersion>
+    <ModVersion>1.0.3</ModVersion>
     <Version>$(ModVersion)</Version>
     <AssemblyVersion>$(ModVersion).0</AssemblyVersion>
     <FileVersion>$(ModVersion).0</FileVersion>
@@ -107,16 +107,17 @@
     <Error Text="icon.png not found in Thunderstore directory." Condition="!Exists('$(_ThunderstoreDirectory)\icon.png')" />
 
     <ItemGroup>
-      <_ThunderstorePackageFiles Include="$(TargetPath)" />
-      <_ThunderstorePackageFiles Include="$(_RepositoryRoot)\README.md" />
-      <_ThunderstorePackageFiles Include="$(_ThunderstoreDirectory)\CHANGELOG.md" />
-      <_ThunderstorePackageFiles Include="$(_ManifestPath)" />
-      <_ThunderstorePackageFiles Include="$(_ThunderstoreDirectory)\icon.png" />
+      <_ThunderstoreRootFiles Include="$(_RepositoryRoot)\README.md" />
+      <_ThunderstoreRootFiles Include="$(_ThunderstoreDirectory)\CHANGELOG.md" />
+      <_ThunderstoreRootFiles Include="$(_ManifestPath)" />
+      <_ThunderstoreRootFiles Include="$(_ThunderstoreDirectory)\icon.png" />
     </ItemGroup>
 
     <RemoveDir Directories="$(_PackageDirectory)" Condition="Exists('$(_PackageDirectory)')" />
     <MakeDir Directories="$(_PackageDirectory)" />
-    <Copy SourceFiles="@(_ThunderstorePackageFiles)" DestinationFolder="$(_PackageDirectory)" />
+    <MakeDir Directories="$(_PackageDirectory)\patchers" />
+    <Copy SourceFiles="@(_ThunderstoreRootFiles)" DestinationFolder="$(_PackageDirectory)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_PackageDirectory)\patchers" />
     <ZipDirectory SourceDirectory="$(_PackageDirectory)" DestinationFile="$(_ThunderstoreDirectory)\$(PackageName).zip" Overwrite="true" />
     <RemoveDir Directories="$(_PackageDirectory)" />
   </Target>
@@ -125,7 +126,8 @@
     <MakeDir Directories="$(_NexusDirectory)" />
     <RemoveDir Directories="$(_PackageDirectory)" Condition="Exists('$(_PackageDirectory)')" />
     <MakeDir Directories="$(_PackageDirectory)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_PackageDirectory)" />
+    <MakeDir Directories="$(_PackageDirectory)\patchers" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_PackageDirectory)\patchers" />
     <ZipDirectory SourceDirectory="$(_PackageDirectory)" DestinationFile="$(_NexusDirectory)\$(PackageName).zip" Overwrite="true" />
     <RemoveDir Directories="$(_PackageDirectory)" />
   </Target>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- Moved `FastAssetBundleLoader.dll` into the `patchers/` directory in both Thunderstore and Nexus archives so they can be extracted directly into the BepInEx directory.
+
 ## 1.0.2
 
 - Cache regeneration is recommended after updating: close the game, delete only `BepInEx/cache/ValheimFasterLoadAssetBundles`, and let eligible bundles rebuild as they are loaded.

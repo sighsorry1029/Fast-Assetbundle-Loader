@@ -15,6 +15,9 @@ namespace FastAssetBundleLoader;
 internal static class RuntimeHooks
 {
     private static int s_InitializationStarted;
+    // Keep ownership until the OS closes the handle at process exit. Releasing it
+    // in a ProcessExit callback could race metadata flushing or queued cache work.
+    private static FileStream? s_CacheLock;
     [ThreadStatic]
     private static bool s_IsLoadingCachedBundle;
 
@@ -46,6 +49,12 @@ internal static class RuntimeHooks
             var cachePath = PatcherSettings.CachePath;
             Directory.CreateDirectory(cachePath);
 
+            s_CacheLock = TryAcquireCacheLock(cachePath);
+            if (s_CacheLock == null)
+            {
+                return;
+            }
+
             var metadataStore = new MetadataStore(
                 Path.Combine(cachePath, "metadata.tsv"),
                 cachePath,
@@ -58,7 +67,7 @@ internal static class RuntimeHooks
 
             InstallAssetBundleHooks();
 
-            Logger.LogInfo($"Asset bundle cache ready at \"{cachePath}\".");
+            Logger.LogInfo($"Shared asset bundle cache ready at \"{cachePath}\".");
         }
         catch (Exception ex)
         {
@@ -70,6 +79,20 @@ internal static class RuntimeHooks
             {
                 // Optional cache initialization must never break the chainloader.
             }
+        }
+    }
+
+    private static FileStream? TryAcquireCacheLock(string cachePath)
+    {
+        try
+        {
+            // Do not delete the lock file: ownership is the open handle, not its presence.
+            return new FileStream(Path.Combine(cachePath, ".cache.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException ex)
+        {
+            Logger.LogWarning($"Shared cache is busy or unavailable at \"{cachePath}\". This instance will load original bundles without caching. {ex.Message}");
+            return null;
         }
     }
 

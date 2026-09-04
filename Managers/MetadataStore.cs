@@ -287,7 +287,7 @@ internal sealed class MetadataStore
         metadata = null!;
 
         var parts = line.Split('\t');
-        if ((parts.Length != 4 && parts.Length != 5) || !IsValidHash(parts[0]))
+        if (parts.Length != 4 || !IsValidHash(parts[0]))
         {
             return false;
         }
@@ -309,7 +309,7 @@ internal sealed class MetadataStore
         string cachedBundleFileName;
         try
         {
-            cachedBundleFileName = Encoding.UTF8.GetString(Convert.FromBase64String(parts[parts.Length - 1]));
+            cachedBundleFileName = Encoding.UTF8.GetString(Convert.FromBase64String(parts[3]));
         }
         catch (FormatException)
         {

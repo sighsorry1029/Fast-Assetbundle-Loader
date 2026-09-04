@@ -2,7 +2,7 @@
 
 Game loads faster with large size mods by caching asset bundles.
 
-It speeds up repeated mod startup by caching slow asset bundles into reusable files under `BepInEx/cache`.
+It speeds up repeated mod startup by caching slow asset bundles into reusable files in a shared folder under Valheim's Unity persistent data path.
 The implementation is based on the same general approach as DiFFoZ's `BepInExFasterLoadAssetBundles`, but is adapted and trimmed for this Valheim-focused project.
 https://thunderstore.io/c/lethal-company/p/DiFFoZ/BepInEx_Faster_Load_AssetBundles_Patcher/
 
@@ -13,7 +13,12 @@ https://thunderstore.io/c/lethal-company/p/DiFFoZ/BepInEx_Faster_Load_AssetBundl
 
 ## Cache behavior
 
-- Cache files are stored under `BepInEx/cache/ValheimFasterLoadAssetBundles` by default.
+- Cache files are stored under `<Application.persistentDataPath>/FastAssetBundleLoader/cache/v1` by default. On Windows this is normally `%USERPROFILE%/AppData/LocalLow/IronGate/Valheim/FastAssetBundleLoader/cache/v1`.
+- Profiles using the same storage root reuse cache entries for identical bundle contents. Changed bundles get separate entries. `v1` is the cache format version, not the mod release version.
+- In `BepInEx/config/sighsorry.fast_asset_bundle_loader.cfg`, leave `[General] CacheRootDirectory` empty for the default location, or set an absolute storage root on another drive. `FastAssetBundleLoader/cache/v1` is always appended. Relative paths are not accepted.
+- Old `CacheDirectory` settings and caches under `BepInEx/cache` are not used or migrated. Existing files are left untouched; the shared cache is populated as eligible bundles load.
+- Only one game process can use a given cache directory at a time. If the cache is busy or inaccessible, the other instance uses original bundle loading without caching for that run. An existing `.cache.lock` file is normal; the open file handle, not the file's presence, determines ownership.
+- To reset the shared cache, close all game instances and delete only the dedicated `FastAssetBundleLoader/cache/v1` directory. Do not delete the Valheim save-data directory. Resetting the cache affects every profile sharing that location.
 - Cache files are created only when eligible asset bundles are actually loaded.
 - A single run may not warm every cache entry if the game is closed before the background queue finishes or if some bundles are loaded only in specific scenes. Later runs may therefore become faster.
 - For a broader warm-up, enter a world instead of stopping at the lobby and keep the game running until cache activity settles. Different gameplay paths may create additional entries, so caching every installed asset bundle is not guaranteed.

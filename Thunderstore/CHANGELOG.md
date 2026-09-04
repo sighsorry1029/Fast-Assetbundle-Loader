@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4
+
+- Moved the default cache to `<Application.persistentDataPath>/FastAssetBundleLoader/cache/v1` so mod-manager profiles can reuse cached bundles with identical contents. On Windows this is normally `%USERPROFILE%/AppData/LocalLow/IronGate/Valheim/FastAssetBundleLoader/cache/v1`.
+- Added `CacheRootDirectory` to optionally select an absolute storage root. The dedicated `FastAssetBundleLoader/cache/v1` directory is appended; `v1` tracks the cache format independently of the mod version.
+- Added process-level cache locking. If another game instance owns the cache, this instance loads original bundles without caching for that run.
+- Removed legacy cache configuration and metadata support. Old caches under `BepInEx/cache` are left untouched and are not migrated; the shared cache is created as eligible bundles load.
+- Updated the README with shared-cache configuration and reset instructions. Close all game instances before deleting the dedicated shared cache directory; this affects every profile using it.
+
 ## 1.0.3
 
 - Moved `FastAssetBundleLoader.dll` into the `patchers/` directory in both Thunderstore and Nexus archives so they can be extracted directly into the BepInEx directory.

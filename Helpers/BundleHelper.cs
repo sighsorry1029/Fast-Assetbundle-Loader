@@ -9,7 +9,7 @@ internal static class BundleHelper
     private const int MinimumUnityFsFormatVersion = 6;
     private const int MaxCStringLength = 256;
 
-    public static bool IsRecompressibleUnityFs(Stream stream)
+    public static bool HasSupportedUnityFsHeader(Stream stream)
     {
         try
         {
@@ -41,6 +41,7 @@ internal static class BundleHelper
             if (bundleSize < stream.Position ||
                 compressedBlocksInfoSize <= 0 ||
                 uncompressedBlocksInfoSize <= 0 ||
+                compressedBlocksInfoSize > bundleSize - stream.Position ||
                 (stream.CanSeek && bundleSize > stream.Length))
             {
                 return false;

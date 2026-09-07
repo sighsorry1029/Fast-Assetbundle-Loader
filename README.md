@@ -8,8 +8,8 @@ https://thunderstore.io/c/lethal-company/p/DiFFoZ/BepInEx_Faster_Load_AssetBundl
 
 ## What it does
 
-- It caches Valheim mod asset bundles that are stored in LZ4HC format into reusable LZ4 cache files, so subsequent loads can be faster.
-- This is patcher.dll so it needs to be placed in BepInEx/patchers folder
+- It checks loaded UnityFS bundles with format version 6 or newer for caching and recompresses eligible bundles into reusable LZ4 files. Eligibility is broader than LZ4HC: the header's compression flags describe the blocks-info table, not necessarily the bundle's data blocks. Recompression that produces identical bytes is recorded so it does not repeat on later loads.
+- Install `FastAssetBundleLoader.dll` in `BepInEx/patchers`. Both release archives contain the DLL under `patchers/` and can be extracted into the BepInEx directory.
 
 ## Cache behavior
 
@@ -24,6 +24,63 @@ https://thunderstore.io/c/lethal-company/p/DiFFoZ/BepInEx_Faster_Load_AssetBundl
 - For a broader warm-up, enter a world instead of stopping at the lobby and keep the game running until cache activity settles. Different gameplay paths may create additional entries, so caching every installed asset bundle is not guaranteed.
 - Cache could take up to few GB of your disk space according to the mods you are using. (More than 3GB in my case)
 - The main measured benefit is repeated loading to the lobby. Improvements from `lobby to world` depend on which eligible bundles are loaded and may not be noticeable in every setup.
+
+## Configuration
+
+Settings are stored in `BepInEx/config/sighsorry.fast_asset_bundle_loader.cfg`. Restart the game after editing the file; the patcher reads its configuration during startup.
+
+| Section | Key | Default | Behavior |
+| --- | --- | --- | --- |
+| General | Enabled | true | Enable asset bundle caching and redirects. |
+| General | CacheRootDirectory | empty | Use Unity's persistent data path, or specify an absolute storage root. The dedicated `FastAssetBundleLoader/cache/v1` directory is appended. |
+| Cache | MinimumFreeDiskSpaceGb | 10 | Skip creating cache entries below this free-space threshold. |
+| Cache | RetentionDays | 0 | Remove cache entries not reused for this many days. 0 disables retention cleanup. |
+
+The Valheim launch argument `--ignore-space-check` bypasses the free-disk-space threshold for that process. The argument is case-insensitive and does not change the saved configuration.
+
+## Building and packaging
+
+`FastAssetBundleLoader.sln` builds `FastAssetBundleLoader.csproj`, producing `bin/Release/netstandard2.1/FastAssetBundleLoader.dll`. Use a .NET SDK and a Valheim installation containing BepInEx and the game's managed assemblies. Run these PowerShell commands from the repository root:
+
+```powershell
+# Build without installing the DLL or creating release packages.
+dotnet build .\FastAssetBundleLoader.sln -c Release
+
+# Specify a nonstandard game installation.
+dotnet build .\FastAssetBundleLoader.sln -c Release "-p:GamePath=D:\SteamLibrary\steamapps\common\Valheim"
+```
+
+The project derives its BepInEx and managed-assembly reference paths from the selected game installation. `-p:BepInExPath=...` and `-p:CorlibPath=...` can override those paths explicitly.
+
+Game deployment and package creation are separate opt-in operations. Close the game before replacing an installed DLL.
+
+```powershell
+# Copy the DLL and its PDB, when present, into BepInEx/patchers.
+dotnet build .\FastAssetBundleLoader.sln -c Release -p:DeployToGame=true
+
+# On Windows, update the manifest version and create both release ZIPs.
+dotnet build .\FastAssetBundleLoader.sln -c Release -p:CreatePackages=true
+```
+
+`DeployToGame` and `CreatePackages` default to `false`. Package creation runs only for Windows Release builds and does not deploy to the game unless `DeployToGame=true` is also supplied. It updates `Thunderstore/manifest.json` to the assembly version and overwrites the matching ZIPs under `Thunderstore` and `Nexus`. Both archives contain `patchers/FastAssetBundleLoader.dll`; Thunderstore also contains the README, changelog, manifest, and icon at the archive root.
+
+## Verification
+
+The managed tests link production bundle-header, hashing, file, and metadata code with a logger stub. They require a .NET 8 runtime and can run without Valheim or Unity:
+
+```powershell
+dotnet test .\Tests\FastAssetBundleLoader.Tests.csproj -c Release
+```
+
+The PowerShell 7 boundary checks inspect the built loader and exercise managed paths using the installed game and BepInEx assemblies. Build the loader in the same configuration first:
+
+```powershell
+dotnet build .\FastAssetBundleLoader.sln -c Release
+pwsh -NoProfile -File .\Tests\Verify-RuntimeHooks.ps1 -Configuration Release
+pwsh -NoProfile -File .\Tests\Verify-CacheReservation.ps1 -Configuration Release
+```
+
+For a nonstandard installation, pass `-p:GamePath=...` to the build and `-GamePath ...` to each verification script. These checks do not launch Valheim, install Harmony detours, or execute Unity native asset loading. Actual game verification still requires cold-cache and warm-cache launches, mod combinations, and client, host, and dedicated-server runs.
 
 ## Other mods to run the game faster
 - StartupAccelerator

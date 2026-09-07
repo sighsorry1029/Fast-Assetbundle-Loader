@@ -167,8 +167,14 @@ internal static class RuntimeHooks
         }
     }
 
-    private static bool RedirectLoadFromStream(Stream stream, uint crc, ref AssetBundle? __result)
+    private static bool RedirectLoadFromStream(Stream stream, uint crc, bool __runOriginal, ref AssetBundle? __result)
     {
+        // HarmonyX still runs later prefixes after another mod replaces the result.
+        if (!__runOriginal)
+        {
+            return false;
+        }
+
         if (crc != 0)
         {
             return true;
@@ -176,26 +182,24 @@ internal static class RuntimeHooks
 
         if (TryResolveCachedPath(stream, out var cachedPath))
         {
-            try
+            var assetBundle = LoadCachedBundle(cachedPath);
+            if (assetBundle is not null)
             {
-                var assetBundle = LoadCachedBundle(cachedPath);
-                if (assetBundle != null)
-                {
-                    __result = assetBundle;
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\".{Environment.NewLine}{ex}");
+                __result = assetBundle;
+                return false;
             }
         }
 
         return true;
     }
 
-    private static bool RedirectLoadFromStreamAsync(Stream stream, uint crc, ref AssetBundleCreateRequest? __result)
+    private static bool RedirectLoadFromStreamAsync(Stream stream, uint crc, bool __runOriginal, ref AssetBundleCreateRequest? __result)
     {
+        if (!__runOriginal)
+        {
+            return false;
+        }
+
         if (crc != 0)
         {
             return true;
@@ -203,26 +207,24 @@ internal static class RuntimeHooks
 
         if (TryResolveCachedPath(stream, out var cachedPath))
         {
-            try
+            var request = LoadCachedBundleAsync(cachedPath);
+            if (request != null)
             {
-                var request = LoadCachedBundleAsync(cachedPath);
-                if (request != null)
-                {
-                    __result = request;
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\" asynchronously.{Environment.NewLine}{ex}");
+                __result = request;
+                return false;
             }
         }
 
         return true;
     }
 
-    private static bool RedirectLoadFromMemory(byte[] binary, uint crc, ref AssetBundle? __result)
+    private static bool RedirectLoadFromMemory(byte[] binary, uint crc, bool __runOriginal, ref AssetBundle? __result)
     {
+        if (!__runOriginal)
+        {
+            return false;
+        }
+
         if (crc != 0)
         {
             return true;
@@ -230,26 +232,24 @@ internal static class RuntimeHooks
 
         if (TryResolveCachedPath(binary, out var cachedPath))
         {
-            try
+            var assetBundle = LoadCachedBundle(cachedPath);
+            if (assetBundle is not null)
             {
-                var assetBundle = LoadCachedBundle(cachedPath);
-                if (assetBundle != null)
-                {
-                    __result = assetBundle;
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\".{Environment.NewLine}{ex}");
+                __result = assetBundle;
+                return false;
             }
         }
 
         return true;
     }
 
-    private static bool RedirectLoadFromMemoryAsync(byte[] binary, uint crc, ref AssetBundleCreateRequest? __result)
+    private static bool RedirectLoadFromMemoryAsync(byte[] binary, uint crc, bool __runOriginal, ref AssetBundleCreateRequest? __result)
     {
+        if (!__runOriginal)
+        {
+            return false;
+        }
+
         if (crc != 0)
         {
             return true;
@@ -257,18 +257,11 @@ internal static class RuntimeHooks
 
         if (TryResolveCachedPath(binary, out var cachedPath))
         {
-            try
+            var request = LoadCachedBundleAsync(cachedPath);
+            if (request != null)
             {
-                var request = LoadCachedBundleAsync(cachedPath);
-                if (request != null)
-                {
-                    __result = request;
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\" asynchronously.{Environment.NewLine}{ex}");
+                __result = request;
+                return false;
             }
         }
 
@@ -277,27 +270,47 @@ internal static class RuntimeHooks
 
     private static AssetBundle? LoadCachedBundle(string cachedPath)
     {
-        s_IsLoadingCachedBundle = true;
         try
         {
-            return AssetBundle.LoadFromFile(cachedPath);
+            AssetBundle assetBundle;
+            s_IsLoadingCachedBundle = true;
+            try
+            {
+                assetBundle = AssetBundle.LoadFromFile(cachedPath);
+            }
+            finally
+            {
+                s_IsLoadingCachedBundle = false;
+            }
+
+            // Keep Unity's destroyed-object check inside the original fallback boundary.
+            return assetBundle != null ? assetBundle : null;
         }
-        finally
+        catch (Exception ex)
         {
-            s_IsLoadingCachedBundle = false;
+            Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\".{Environment.NewLine}{ex}");
+            return null;
         }
     }
 
     private static AssetBundleCreateRequest? LoadCachedBundleAsync(string cachedPath)
     {
-        s_IsLoadingCachedBundle = true;
         try
         {
-            return AssetBundle.LoadFromFileAsync(cachedPath);
+            s_IsLoadingCachedBundle = true;
+            try
+            {
+                return AssetBundle.LoadFromFileAsync(cachedPath);
+            }
+            finally
+            {
+                s_IsLoadingCachedBundle = false;
+            }
         }
-        finally
+        catch (Exception ex)
         {
-            s_IsLoadingCachedBundle = false;
+            Logger.LogError($"Failed to load cached asset bundle \"{cachedPath}\" asynchronously.{Environment.NewLine}{ex}");
+            return null;
         }
     }
 
@@ -328,7 +341,7 @@ internal static class RuntimeHooks
         bool resolved;
         try
         {
-            resolved = CacheManager.TryUseCachedBundle(stream, out cachedPath);
+            resolved = CacheManager.TryGetCachedPathOrQueue(stream, out cachedPath);
         }
         catch (Exception ex)
         {
@@ -355,7 +368,7 @@ internal static class RuntimeHooks
 
         try
         {
-            return CacheManager.TryUseCachedBundle(binary, out cachedPath);
+            return CacheManager.TryGetCachedPathOrQueue(binary, out cachedPath);
         }
         catch (Exception ex)
         {

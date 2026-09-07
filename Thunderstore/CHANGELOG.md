@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.5
+
+- Preserve an earlier HarmonyX patch's result when it has already skipped the original stream or memory bundle load.
+- Recheck cache entries after reserving work so a bundle cached or marked to skip by a just-finished job is not queued again.
+- Reject malformed UnityFS headers whose compressed blocks-info table cannot fit inside the declared bundle size.
+- Simplified cache redirection helpers while preserving separate synchronous and asynchronous fallback behavior.
+- Added managed regression tests and runtime-boundary checks, and documented configuration, restart requirements, and build commands.
+- Release package creation now requires `CreatePackages=true`; normal Release builds no longer update the manifest or overwrite release archives. Game deployment remains opt-in.
+
 ## 1.0.4
 
 - Moved the default cache to `<Application.persistentDataPath>/FastAssetBundleLoader/cache/v1` so mod-manager profiles can reuse cached bundles with identical contents. On Windows this is normally `%USERPROFILE%/AppData/LocalLow/IronGate/Valheim/FastAssetBundleLoader/cache/v1`.

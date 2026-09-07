@@ -11,12 +11,14 @@
     <Company>sighsorry</Company>
     <Product>FastAssetBundleLoader</Product>
     <Description>Valheim asset bundle cache patcher that rewrites slow bundles into reusable cached bundles.</Description>
-    <ModVersion>1.0.4</ModVersion>
+    <ModVersion>1.0.5</ModVersion>
     <Version>$(ModVersion)</Version>
     <AssemblyVersion>$(ModVersion).0</AssemblyVersion>
     <FileVersion>$(ModVersion).0</FileVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <DeployToGame Condition="'$(DeployToGame)' == ''">false</DeployToGame>
+    <CreatePackages Condition="'$(CreatePackages)' == ''">false</CreatePackages>
+    <GamePath Condition="'$(GamePath)' == '' AND '$(ValheimGamePath)' != ''">$(ValheimGamePath)</GamePath>
   </PropertyGroup>
 
   <Choose>
@@ -40,6 +42,10 @@
     <BepInExPath Condition="'$(BepInExPath)' == '' AND Exists('$(GamePath)')">$(GamePath)\BepInEx</BepInExPath>
     <CorlibPath Condition="'$(CorlibPath)' == '' AND Exists('$(GamePath)')">$(GamePath)\valheim_Data\Managed</CorlibPath>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Tests\**\*.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <Reference Include="0Harmony">
@@ -74,7 +80,7 @@
     <Copy SourceFiles="$(TargetDir)$(AssemblyName).pdb" DestinationFolder="$(_PatcherOutputPath)" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
   </Target>
 
-  <Target Name="PackageRelease" AfterTargets="Build" DependsOnTargets="GetReleasePackageVersion;UpdateThunderstoreManifest;MakeThunderstorePackage;MakeNexusPackage" Condition="'$(Configuration)' == 'Release' AND '$(OS)' == 'Windows_NT'" />
+  <Target Name="PackageRelease" AfterTargets="Build" DependsOnTargets="GetReleasePackageVersion;UpdateThunderstoreManifest;MakeThunderstorePackage;MakeNexusPackage" Condition="'$(CreatePackages)' == 'true' AND '$(Configuration)' == 'Release' AND '$(OS)' == 'Windows_NT'" />
 
   <Target Name="GetReleasePackageVersion">
     <GetAssemblyIdentity AssemblyFiles="$(TargetPath)">

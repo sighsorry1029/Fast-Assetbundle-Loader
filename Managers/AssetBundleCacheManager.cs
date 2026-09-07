@@ -40,11 +40,12 @@ internal sealed class AssetBundleCacheManager
         DeleteTemporaryFiles();
     }
 
-    public bool TryUseCachedBundle(Stream stream, [NotNullWhen(true)] out string cachedPath)
+    // False keeps the original load; cache creation may still have been queued.
+    public bool TryGetCachedPathOrQueue(Stream stream, [NotNullWhen(true)] out string cachedPath)
     {
         cachedPath = string.Empty;
 
-        if (!BundleHelper.IsRecompressibleUnityFs(stream))
+        if (!BundleHelper.HasSupportedUnityFsHeader(stream))
         {
             return false;
         }
@@ -53,10 +54,10 @@ internal sealed class AssetBundleCacheManager
         return TryUseKnownHash(stream, originalHash, out cachedPath);
     }
 
-    public bool TryUseCachedBundle(byte[] binary, [NotNullWhen(true)] out string cachedPath)
+    public bool TryGetCachedPathOrQueue(byte[] binary, [NotNullWhen(true)] out string cachedPath)
     {
         using var stream = new MemoryStream(binary, writable: false);
-        return TryUseCachedBundle(stream, out cachedPath);
+        return TryGetCachedPathOrQueue(stream, out cachedPath);
     }
 
     private bool TryUseKnownHash(Stream stream, string originalHash, [NotNullWhen(true)] out string cachedPath)
@@ -88,6 +89,19 @@ internal sealed class AssetBundleCacheManager
 
         try
         {
+            // Another job may have finished between the first lookup and this reservation.
+            lookupResult = TryResolveExistingCache(originalHash, out resolvedPath);
+            if (lookupResult == CacheLookupResult.Cached)
+            {
+                cachedPath = resolvedPath!;
+                return true;
+            }
+
+            if (lookupResult == CacheLookupResult.Skip)
+            {
+                return false;
+            }
+
             if (!DriveHelper.HasDriveSpaceOnPath(m_CachePath, m_MinimumFreeDiskSpaceGb))
             {
                 RuntimeHooks.Logger.LogWarning($"Skipping cache creation because free space is below {m_MinimumFreeDiskSpaceGb} GB.");
@@ -132,7 +146,7 @@ internal sealed class AssetBundleCacheManager
         }
     }
 
-    private CacheLookupResult TryResolveExistingCache(string originalHash, [NotNullWhen(true)] out string? cachedPath)
+    private CacheLookupResult TryResolveExistingCache(string originalHash, out string? cachedPath)
     {
         cachedPath = null;
 
@@ -158,7 +172,7 @@ internal sealed class AssetBundleCacheManager
         bool isValidCache;
         using (var cacheStream = new FileStream(cacheFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            isValidCache = BundleHelper.IsRecompressibleUnityFs(cacheStream);
+            isValidCache = BundleHelper.HasSupportedUnityFsHeader(cacheStream);
         }
 
         if (!isValidCache)

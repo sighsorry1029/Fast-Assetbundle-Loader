@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6
+
+- Maintenance release: rebuilt and repackaged the 1.0.5 implementation as version 1.0.6.
+- No runtime behavior, configuration, or cache-format changes from 1.0.5.
+
 ## 1.0.5
 
 - Preserve an earlier HarmonyX patch's result when it has already skipped the original stream or memory bundle load.

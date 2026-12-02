@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.8
+
+- Simplified the installation and shared-cache instructions. The README includes startup times measured on one modpack with Fast Asset Bundle Loader, StartupAccelerator, and LocalizationCache.
+- Updated the package dependency to BepInExPack Valheim 5.4.2360.
+
+## 1.0.7
+
+- Verified the asset-bundle loading and recompression contracts against Valheim 1.0.7 on both the Windows client and dedicated server.
+- Preserve an earlier HarmonyX patch's decision to skip the original file-based bundle load without inspecting, hashing, queueing, or redirecting that file.
+- Updated the required BepInExPack Valheim dependency to 5.4.2350.
+- Kept the existing configuration keys, shared-cache path, metadata format, CRC handling, and offset behavior unchanged.
+
 ## 1.0.6
 
 - Maintenance release: rebuilt and repackaged the 1.0.5 implementation as version 1.0.6.

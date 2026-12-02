@@ -129,19 +129,20 @@ internal static class RuntimeHooks
             prefix: new HarmonyMethod(thisType.GetMethod(nameof(RedirectLoadFromMemoryAsync), allBinding)));
     }
 
-    private static void RedirectLoadFromFileWithOffset(ref string path, ulong offset)
+    private static void RedirectLoadFromFileWithOffset(ref string path, ulong offset, bool __runOriginal)
     {
         if (offset != 0)
         {
             return;
         }
 
-        RedirectLoadFromFile(ref path);
+        RedirectLoadFromFile(ref path, __runOriginal);
     }
 
-    private static void RedirectLoadFromFile(ref string path)
+    private static void RedirectLoadFromFile(ref string path, bool __runOriginal)
     {
-        if (s_IsLoadingCachedBundle || string.IsNullOrWhiteSpace(path))
+        // Match stream/memory hooks: an earlier replacement must not trigger cache work.
+        if (!__runOriginal || s_IsLoadingCachedBundle || string.IsNullOrWhiteSpace(path))
         {
             return;
         }

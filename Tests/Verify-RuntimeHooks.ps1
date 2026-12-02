@@ -81,7 +81,39 @@ foreach ($name in @('RedirectLoadFromStream', 'RedirectLoadFromStreamAsync')) {
     finally { $stream.Dispose() }
 }
 
-$arguments = [object[]]@('unused-offset-bundle', [uint64]1)
+$fileLoggerProperty = $hooks.GetProperty('Logger', $staticPrivate)
+$previousFileLogger = $fileLoggerProperty.GetValue($null)
+$fileLogger = [BepInEx.Logging.ManualLogSource]::new('FileBypassVerifier')
+$script:fileInspectionLogs = 0
+$logHandler = [EventHandler[BepInEx.Logging.LogEventArgs]] { param($sender, $eventArgs) $script:fileInspectionLogs++ }
+$missingFile = Join-Path ([IO.Path]::GetTempPath()) ('MissingBundle-' + [Guid]::NewGuid().ToString('N'))
+try {
+    $fileLogger.add_LogEvent($logHandler)
+    $fileLoggerProperty.SetValue($null, $fileLogger)
+    $arguments = [object[]]@([string]$missingFile, $true)
+    $hooks.GetMethod('RedirectLoadFromFile', $staticPrivate).Invoke($null, $arguments)
+    Assert-Contract ($script:fileInspectionLogs -eq 1) 'An active file prefix attempts inspection and reports the missing file'
+
+    foreach ($name in @('RedirectLoadFromFile', 'RedirectLoadFromFileWithOffset')) {
+        $method = $hooks.GetMethod($name, $staticPrivate)
+        Assert-Contract ($method.GetParameters().Name -contains '__runOriginal') "$name accepts HarmonyX original-execution state"
+        $script:fileInspectionLogs = 0
+        $arguments = if ($name -eq 'RedirectLoadFromFile') {
+            [object[]]@([string]$missingFile, $false)
+        } else {
+            [object[]]@([string]$missingFile, [uint64]0, $false)
+        }
+        $method.Invoke($null, $arguments)
+        Assert-Contract ($arguments[0] -eq $missingFile -and $script:fileInspectionLogs -eq 0) "$name preserves an earlier skip without inspecting the file"
+    }
+}
+finally {
+    $fileLogger.remove_LogEvent($logHandler)
+    $fileLoggerProperty.SetValue($null, $previousFileLogger)
+    $fileLogger.Dispose()
+}
+
+$arguments = [object[]]@('unused-offset-bundle', [uint64]1, $true)
 $hooks.GetMethod('RedirectLoadFromFileWithOffset', $staticPrivate).Invoke($null, $arguments)
 Assert-Contract ($arguments[0] -eq 'unused-offset-bundle') 'File loading preserves nonzero offsets'
 
@@ -89,7 +121,7 @@ $guard = $hooks.GetField('s_IsLoadingCachedBundle', $staticPrivate)
 $previousGuard = $guard.GetValue($null)
 try {
     $guard.SetValue($null, $true)
-    $arguments = [object[]]@('unused-recursive-bundle')
+    $arguments = [object[]]@('unused-recursive-bundle', $true)
     $hooks.GetMethod('RedirectLoadFromFile', $staticPrivate).Invoke($null, $arguments)
     Assert-Contract ($arguments[0] -eq 'unused-recursive-bundle') 'Cached-file reentry does not inspect its input'
 }

@@ -51,7 +51,7 @@ internal static class PatcherSettings
         s_AssetBundleCacheEnabled = config.Bind("General", "Enabled", true, "Enable reusable LZ4 cache redirects for UnityFS asset bundles.");
         s_CacheRootDirectory = config.Bind("General", "CacheRootDirectory", "", "Absolute storage root, or empty to use Unity's persistent data path. FastAssetBundleLoader/cache/v1 is created below this root. Use the same root across profiles to share cache files.");
         s_MinimumFreeDiskSpaceGb = config.Bind("Cache", "MinimumFreeDiskSpaceGb", 10, "Skip creating new cache entries when the drive has less free space than this.");
-        s_CacheRetentionDays = config.Bind("Cache", "RetentionDays", 0, "Delete cached bundles that have not been reused for this many days. Set to 0 to disable cleanup.");
+        s_CacheRetentionDays = config.Bind("Cache", "RetentionDays", 60, "Delete cached bundles unused for this many days. Set to 0 to disable age cleanup in this profile. Profiles sharing a cache should use the same retention period. Any of them can expire shared entries.");
         s_Initialized = true;
     }
 }

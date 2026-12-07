@@ -11,7 +11,7 @@
     <Company>sighsorry</Company>
     <Product>FastAssetBundleLoader</Product>
     <Description>Valheim asset bundle cache patcher that rewrites slow bundles into reusable cached bundles.</Description>
-    <ModVersion>1.0.8</ModVersion>
+    <ModVersion>1.0.9</ModVersion>
     <Version>$(ModVersion)</Version>
     <AssemblyVersion>$(ModVersion).0</AssemblyVersion>
     <FileVersion>$(ModVersion).0</FileVersion>
@@ -77,7 +77,6 @@
 
     <MakeDir Directories="$(_PatcherOutputPath)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_PatcherOutputPath)" />
-    <Copy SourceFiles="$(TargetDir)$(AssemblyName).pdb" DestinationFolder="$(_PatcherOutputPath)" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
   </Target>
 
   <Target Name="PackageRelease" AfterTargets="Build" DependsOnTargets="GetReleasePackageVersion;UpdateThunderstoreManifest;MakeThunderstorePackage;MakeNexusPackage" Condition="'$(CreatePackages)' == 'true' AND '$(Configuration)' == 'Release' AND '$(OS)' == 'Windows_NT'" />

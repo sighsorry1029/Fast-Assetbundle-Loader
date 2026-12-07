@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.9
+
+- Changed the default `RetentionDays` from 0 to 60. At startup, the loader removes cached bundles that have gone unused for more than 60 days. Existing profiles keep their saved setting.
+- Any profile that shares the cache can remove expired entries. To disable automatic expiry across all profiles, set `RetentionDays` to `0` in each one.
+- Local builds with `DeployToGame=true` now copy only the patcher DLL to the game folder.
+
 ## 1.0.8
 
 - Simplified the installation and shared-cache instructions. The README includes startup times measured on one modpack with Fast Asset Bundle Loader, StartupAccelerator, and LocalizationCache.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Fixed a startup pause caused by hashing Valheim's own asset bundles, including the large cinematics bundle. The loader now leaves files directly under the game's `StreamingAssets/SoftRef/Bundles` folder to Unity.
+- Sped up repeat loads of bundles embedded in mods. The loader checks the full contents with Unity's faster `Hash128` and reuses the saved MD5 when it finds a match.
+- Keep your existing cache and settings. The loader builds a small index as it encounters bundles, so the first launch after updating can take longer than later launches. If the index is missing or damaged, the loader falls back to MD5 and rebuilds it automatically.
+
 ## 1.0.9
 
 - Changed the default `RetentionDays` from 0 to 60. At startup, the loader removes cached bundles that have gone unused for more than 60 days. Existing profiles keep their saved setting.

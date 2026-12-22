@@ -94,6 +94,24 @@ try {
     $hooks.GetMethod('RedirectLoadFromFile', $staticPrivate).Invoke($null, $arguments)
     Assert-Contract ($script:fileInspectionLogs -eq 1) 'An active file prefix attempts inspection and reports the missing file'
 
+    $vanilla = $hooks.GetField('s_VanillaBundles', $staticPrivate)
+    $previousVanilla = $vanilla.GetValue($null)
+    try {
+        $vanilla.SetValue($null, [Activator]::CreateInstance($vanilla.FieldType, [object[]]@([string]$missingFile)))
+        $bundle = [string](Join-Path $missingFile 'SoftRef/Bundles/10ba9da1')
+        $script:fileInspectionLogs = 0
+        $arguments = [object[]]@($bundle, $true)
+        $hooks.GetMethod('RedirectLoadFromFile', $staticPrivate).Invoke($null, $arguments)
+        Assert-Contract ($script:fileInspectionLogs -eq 0 -and $arguments[0] -eq $bundle) 'Vanilla files bypass inspection before opening the source'
+        $arguments = [object[]]@($bundle, [uint64]0, $true)
+        $hooks.GetMethod('RedirectLoadFromFileWithOffset', $staticPrivate).Invoke($null, $arguments)
+        Assert-Contract ($script:fileInspectionLogs -eq 0 -and $arguments[0] -eq $bundle) 'Zero-offset vanilla loads also bypass inspection'
+        $arguments = [object[]]@([string](Join-Path $missingFile 'Mods/SoftRef/Bundles/10ba9da1'), $true)
+        $hooks.GetMethod('RedirectLoadFromFile', $staticPrivate).Invoke($null, $arguments)
+        Assert-Contract ($script:fileInspectionLogs -eq 1) 'Mod paths with the same suffix still attempt inspection'
+    }
+    finally { $vanilla.SetValue($null, $previousVanilla) }
+
     foreach ($name in @('RedirectLoadFromFile', 'RedirectLoadFromFileWithOffset')) {
         $method = $hooks.GetMethod($name, $staticPrivate)
         Assert-Contract ($method.GetParameters().Name -contains '__runOriginal') "$name accepts HarmonyX original-execution state"

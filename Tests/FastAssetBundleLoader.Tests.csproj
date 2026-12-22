@@ -21,6 +21,7 @@
     <Compile Include="../Helpers/BundleHelper.cs" Link="Production/BundleHelper.cs" />
     <Compile Include="../Helpers/HashingHelper.cs" Link="Production/HashingHelper.cs" />
     <Compile Include="../Helpers/FileHelper.cs" Link="Production/FileHelper.cs" />
+    <Compile Include="../Helpers/VanillaBundlePath.cs" Link="Production/VanillaBundlePath.cs" />
     <Compile Include="../Managers/MetadataStore.cs" Link="Production/MetadataStore.cs" />
   </ItemGroup>
 </Project>

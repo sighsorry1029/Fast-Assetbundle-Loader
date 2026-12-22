@@ -10,6 +10,8 @@ public sealed class MetadataStoreTests
     private const string HashA = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     private const string HashB = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
     private const string HashC = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+    private const string FingerprintA = "11111111111111111111111111111111";
+    private const string FingerprintB = "22222222222222222222222222222222";
 
     [Theory]
     [InlineData(false)]
@@ -121,6 +123,114 @@ public sealed class MetadataStoreTests
     }
 
     [Fact]
+    public void LearnsStreamHashesFromExistingCachedAndSkippedRowsAcrossReopen()
+    {
+        using var cache = new TestCache();
+        File.WriteAllLines(cache.MetadataPath, new[] { Row(HashA, DateTime.UtcNow), Row(HashB, DateTime.UtcNow, skipped: true) });
+        var store = cache.Open();
+        Assert.False(store.TryGetStreamHash(FingerprintA, out _));
+        store.RememberStreamHash(FingerprintA, HashA);
+        Assert.True(store.TryGetAndTouch(HashA, out _));
+        store.RememberStreamHash(FingerprintB, HashB);
+        Assert.True(store.TryGetAndTouch(HashB, out _));
+        store.Flush();
+
+        var reopened = cache.Open();
+        Assert.True(reopened.TryGetStreamHash(FingerprintA, out var cached));
+        Assert.Equal(HashA, cached);
+        Assert.True(reopened.TryGetAndTouch(cached, out var cachedSkip));
+        Assert.False(cachedSkip);
+        Assert.True(reopened.TryGetStreamHash(FingerprintB, out var skipped));
+        Assert.Equal(HashB, skipped);
+        Assert.True(reopened.TryGetAndTouch(skipped, out var shouldSkip));
+        Assert.True(shouldSkip);
+        Assert.All(File.ReadAllLines(cache.MetadataPath), row => Assert.Equal(4, row.Split('\t').Length));
+    }
+
+    [Fact]
+    public void ExcludesPendingAndDeletedStreamHashesFromLookupsAndDisk()
+    {
+        using var cache = new TestCache();
+        var store = cache.Open();
+        store.RememberStreamHash(FingerprintA, HashA);
+        store.RememberStreamHash(FingerprintB, HashB);
+        store.SaveSkipped(HashB);
+        store.Flush();
+        Assert.False(store.TryGetStreamHash(FingerprintA, out _));
+        Assert.DoesNotContain(FingerprintA, File.ReadAllText(cache.StreamHashesPath));
+
+        store.SaveCached(HashA);
+        store.Flush();
+        Assert.True(store.TryGetStreamHash(FingerprintA, out _));
+        Assert.Contains(FingerprintA, File.ReadAllText(cache.StreamHashesPath));
+        store.Delete(HashA);
+        Assert.False(store.TryGetStreamHash(FingerprintA, out _));
+        store.Flush();
+        Assert.DoesNotContain(FingerprintA, File.ReadAllText(cache.StreamHashesPath));
+        var reopened = cache.Open();
+        Assert.False(reopened.TryGetStreamHash(FingerprintA, out _));
+        Assert.True(reopened.TryGetStreamHash(FingerprintB, out _));
+    }
+
+    [Fact]
+    public void ExpirationRemovesOnlyTheStaleStreamMapping()
+    {
+        using var cache = new TestCache();
+        var store = cache.Open();
+        store.RememberStreamHash(FingerprintA, HashA);
+        store.SaveCached(HashA);
+        store.RememberStreamHash(FingerprintB, HashB);
+        store.SaveCached(HashB);
+        store.Flush();
+        File.WriteAllLines(cache.MetadataPath, new[] { Row(HashA, DateTime.UtcNow.AddDays(-30)), Row(HashB, DateTime.UtcNow) });
+
+        var reopened = cache.Open(retentionDays: 7);
+        Assert.False(reopened.TryGetStreamHash(FingerprintA, out _));
+        Assert.DoesNotContain(FingerprintA, File.ReadAllText(cache.StreamHashesPath));
+        Assert.True(reopened.TryGetStreamHash(FingerprintB, out var live));
+        Assert.Equal(HashB, live);
+    }
+
+    [Fact]
+    public void RejectsDamagedMappingEvenWhenItPointsToAnotherKnownHash()
+    {
+        using var cache = new TestCache();
+        var store = cache.Open();
+        store.RememberStreamHash(FingerprintA, HashA);
+        store.SaveCached(HashA);
+        store.SaveSkipped(HashB);
+        store.Flush();
+        var index = File.ReadAllText(cache.StreamHashesPath);
+        Assert.Contains($"{FingerprintA}\t{HashA}", index);
+        File.WriteAllText(cache.StreamHashesPath, index.Replace(HashA, HashB));
+
+        var reopened = cache.Open();
+        Assert.False(reopened.TryGetStreamHash(FingerprintA, out _));
+        Assert.True(reopened.TryGetAndTouch(HashA, out var cachedSkip));
+        Assert.False(cachedSkip);
+        Assert.True(reopened.TryGetAndTouch(HashB, out var skipped));
+        Assert.True(skipped);
+    }
+
+    [Fact]
+    public void UnwritableStreamIndexDoesNotBlockMetadataPersistence()
+    {
+        using var cache = new TestCache();
+        Directory.CreateDirectory(cache.StreamHashesPath);
+        var store = cache.Open();
+        store.RememberStreamHash(FingerprintA, HashA);
+        store.SaveCached(HashA);
+        var bundle = cache.WriteFile(HashA + ".assetbundle");
+        store.Flush();
+
+        var reopened = cache.Open();
+        Assert.False(reopened.TryGetStreamHash(FingerprintA, out _));
+        Assert.True(reopened.TryGetAndTouch(HashA, out var shouldSkip));
+        Assert.False(shouldSkip);
+        Assert.True(File.Exists(bundle));
+    }
+
+    [Fact]
     public void CleanupDeletesOnlyExpiredOrUntrackedOwnedNamesAtCacheRoot()
     {
         using var cache = new TestCache();
@@ -179,6 +289,7 @@ public sealed class MetadataStoreTests
         private readonly List<MetadataStore> stores = new();
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "FastAssetBundleLoader.Tests", Guid.NewGuid().ToString("N"));
         public string MetadataPath => Path.Combine(Root, "metadata.tsv");
+        public string StreamHashesPath => Path.Combine(Root, "stream-hashes-v1.tsv");
 
         public TestCache() => Directory.CreateDirectory(Root);
 

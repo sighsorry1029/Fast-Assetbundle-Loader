@@ -50,13 +50,30 @@ internal sealed class AssetBundleCacheManager
             return false;
         }
 
+        var fingerprint = StreamFingerprint.TryCompute(stream);
+        if (fingerprint != null && m_MetadataStore.TryGetStreamHash(fingerprint, out var knownHash))
+        {
+            // A hint may only reuse a live entry. Never create or overwrite a cache from a hint.
+            var lookup = TryResolveExistingCache(knownHash, out var resolvedPath);
+            if (lookup != CacheLookupResult.Miss)
+            {
+                cachedPath = resolvedPath ?? string.Empty;
+                return lookup == CacheLookupResult.Cached;
+            }
+        }
+
         var originalHash = HashingHelper.ComputeHash(stream);
+        if (fingerprint != null)
+        {
+            m_MetadataStore.RememberStreamHash(fingerprint, originalHash);
+        }
+
         return TryUseKnownHash(stream, originalHash, out cachedPath);
     }
 
     public bool TryGetCachedPathOrQueue(byte[] binary, [NotNullWhen(true)] out string cachedPath)
     {
-        using var stream = new MemoryStream(binary, writable: false);
+        using var stream = new MemoryStream(binary, 0, binary.Length, writable: false, publiclyVisible: true);
         return TryGetCachedPathOrQueue(stream, out cachedPath);
     }
 

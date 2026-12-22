@@ -18,6 +18,7 @@ internal static class RuntimeHooks
     // Keep ownership until the OS closes the handle at process exit. Releasing it
     // in a ProcessExit callback could race metadata flushing or queued cache work.
     private static FileStream? s_CacheLock;
+    private static VanillaBundlePath? s_VanillaBundles;
     [ThreadStatic]
     private static bool s_IsLoadingCachedBundle;
 
@@ -64,6 +65,16 @@ internal static class RuntimeHooks
                 cachePath,
                 metadataStore,
                 PatcherSettings.MinimumFreeDiskSpaceGb);
+
+            // Capture Unity's path once on the main thread, before any file prefix runs.
+            try
+            {
+                s_VanillaBundles = new VanillaBundlePath(Application.streamingAssetsPath);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"Could not locate vanilla bundles. Using normal cache inspection. {ex.Message}");
+            }
 
             InstallAssetBundleHooks();
 
@@ -149,6 +160,11 @@ internal static class RuntimeHooks
 
         try
         {
+            if (s_VanillaBundles?.Contains(path) == true)
+            {
+                return;
+            }
+
             using var stream = new FileStream(
                 path,
                 FileMode.Open,
@@ -157,7 +173,7 @@ internal static class RuntimeHooks
                 FileHelper.StreamBufferSize,
                 FileOptions.SequentialScan);
 
-            if (TryResolveCachedPath(stream, out var cachedPath))
+            if (CacheManager.TryGetCachedPathOrQueue(stream, out var cachedPath))
             {
                 path = cachedPath;
             }
@@ -322,7 +338,7 @@ internal static class RuntimeHooks
         long previousPosition;
         try
         {
-            if (!stream.CanSeek)
+            if (!stream.CanSeek || (stream is FileStream file && s_VanillaBundles?.Contains(file.Name) == true))
             {
                 return false;
             }

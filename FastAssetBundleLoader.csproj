@@ -11,11 +11,12 @@
     <Company>sighsorry</Company>
     <Product>FastAssetBundleLoader</Product>
     <Description>Valheim asset bundle cache patcher that rewrites slow bundles into reusable cached bundles.</Description>
-    <ModVersion>1.0.9</ModVersion>
+    <ModVersion>1.1.0</ModVersion>
     <Version>$(ModVersion)</Version>
     <AssemblyVersion>$(ModVersion).0</AssemblyVersion>
     <FileVersion>$(ModVersion).0</FileVersion>
     <ImplicitUsings>disable</ImplicitUsings>
+    <DefaultItemExcludes>$(DefaultItemExcludes);GameTest/**</DefaultItemExcludes>
     <DeployToGame Condition="'$(DeployToGame)' == ''">false</DeployToGame>
     <CreatePackages Condition="'$(CreatePackages)' == ''">false</CreatePackages>
     <GamePath Condition="'$(GamePath)' == '' AND '$(ValheimGamePath)' != ''">$(ValheimGamePath)</GamePath>

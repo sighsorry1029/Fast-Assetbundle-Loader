@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -16,6 +17,8 @@ internal sealed class MetadataStore
     private readonly string m_CachePath;
     private readonly Timer m_FlushTimer;
     private readonly string m_MetadataFilePath;
+    private readonly string m_StreamHashesPath;
+    private readonly Dictionary<string, string> m_StreamHashes = new(StringComparer.OrdinalIgnoreCase);
     private readonly int m_RetentionDays;
     private readonly object m_Lock = new();
     private readonly Dictionary<string, MetadataEntry> m_Metadata = new(StringComparer.OrdinalIgnoreCase);
@@ -24,14 +27,34 @@ internal sealed class MetadataStore
     public MetadataStore(string metadataFilePath, string cachePath, int retentionDays)
     {
         m_MetadataFilePath = metadataFilePath;
+        m_StreamHashesPath = Path.Combine(cachePath, "stream-hashes-v1.tsv");
         m_CachePath = cachePath;
         m_RetentionDays = retentionDays;
         m_FlushTimer = new Timer(OnFlushTimer, null, Timeout.Infinite, Timeout.Infinite);
 
         Load();
+        LoadStreamHashes();
         CleanupStaleEntries();
 
         AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+    }
+
+    public bool TryGetStreamHash(string fingerprint, [NotNullWhen(true)] out string? originalHash)
+    {
+        lock (m_Lock)
+        {
+            return m_StreamHashes.TryGetValue(fingerprint, out originalHash) && m_Metadata.ContainsKey(originalHash);
+        }
+    }
+
+    public void RememberStreamHash(string fingerprint, string originalHash)
+    {
+        lock (m_Lock)
+        {
+            // The subsequent cache hit or completed job schedules the flush. Failed jobs
+            // have no metadata and are excluded from both lookups and persistence.
+            m_StreamHashes[fingerprint] = originalHash;
+        }
     }
 
     public bool TryGetAndTouch(string originalHash, out bool shouldSkipCaching)
@@ -127,6 +150,42 @@ internal sealed class MetadataStore
             {
                 MarkDirtyLocked();
             }
+        }
+    }
+
+    private void LoadStreamHashes()
+    {
+        if (!File.Exists(m_StreamHashesPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var lines = File.ReadAllLines(m_StreamHashesPath);
+            if (lines.Length == 0 || lines[0] != IndexChecksum(lines))
+            {
+                throw new InvalidDataException("Invalid stream index checksum.");
+            }
+
+            for (var i = 1; i < lines.Length; i++)
+            {
+                var fields = lines[i].Split('\t');
+                if (fields.Length != 2 || !IsValidHash(fields[0]) || !IsValidHash(fields[1]))
+                {
+                    throw new InvalidDataException("Invalid stream index entry.");
+                }
+
+                if (m_Metadata.ContainsKey(fields[1]))
+                {
+                    m_StreamHashes.Add(fields[0], fields[1]);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            m_StreamHashes.Clear();
+            RuntimeHooks.Logger.LogWarning($"Ignoring unavailable stream index. {ex.Message}");
         }
     }
 
@@ -234,9 +293,42 @@ internal sealed class MetadataStore
             .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
             .Select(pair => SerializeLine(pair.Key, pair.Value))
             .ToArray();
-        var temporaryPath = m_MetadataFilePath + ".tmp";
+        WriteLinesAtomically(m_MetadataFilePath, lines);
 
-        var directory = Path.GetDirectoryName(m_MetadataFilePath);
+        if (m_StreamHashes.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var index = m_StreamHashes
+                .Where(pair => m_Metadata.ContainsKey(pair.Value))
+                .Select(pair => pair.Key + "\t" + pair.Value)
+                .Prepend(string.Empty)
+                .ToArray();
+            index[0] = IndexChecksum(index);
+            WriteLinesAtomically(m_StreamHashesPath, index);
+        }
+        catch (Exception ex)
+        {
+            // The four-column metadata and cached bundles remain usable without this index.
+            RuntimeHooks.Logger.LogWarning($"Failed to save stream index. {ex.Message}");
+        }
+    }
+
+    private static string IndexChecksum(string[] lines)
+    {
+        // Detect damaged mappings even if both halves still look like valid hash strings.
+        var payload = string.Join("\n", lines, 1, lines.Length - 1);
+        using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(payload), writable: false);
+        return HashingHelper.ComputeHash(bytes);
+    }
+
+    private static void WriteLinesAtomically(string path, string[] lines)
+    {
+        var temporaryPath = path + ".tmp";
+        var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrWhiteSpace(directory))
         {
             Directory.CreateDirectory(directory);
@@ -245,13 +337,13 @@ internal sealed class MetadataStore
         FileHelper.TryDeleteFile(temporaryPath, out _);
         File.WriteAllLines(temporaryPath, lines, Encoding.UTF8);
 
-        if (File.Exists(m_MetadataFilePath))
+        if (File.Exists(path))
         {
-            File.Replace(temporaryPath, m_MetadataFilePath, null);
+            File.Replace(temporaryPath, path, null);
         }
         else
         {
-            File.Move(temporaryPath, m_MetadataFilePath);
+            File.Move(temporaryPath, path);
         }
     }
 
